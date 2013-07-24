@@ -14,6 +14,7 @@ import android.util.Log;
 import com.zacharyliu.stepnavigation.CompassHeading.CompassHeadingListener;
 import com.zacharyliu.stepnavigation.GpsBearing.GpsBearingListener;
 import com.zacharyliu.stepnavigation.StepDetector.StepDetectorListener;
+import com.zacharyliu.stepnavigation.StepNavigationService.StepNavigationEvent;
 
 public class StepNavigationService extends Service {
 
@@ -30,11 +31,33 @@ public class StepNavigationService extends Service {
 	private double corrected;
 	private double[] currentLoc = {40.468184, -74.445385};
 	private final IBinder mBinder = new StepNavigationBinder();
-	private List<StepNavigationListener> listeners = new ArrayList<StepNavigationListener>();
+	private List<StepNavigationListener> locationListeners = new ArrayList<StepNavigationListener>();
+	private List<StepNavigationListener> headingListeners = new ArrayList<StepNavigationListener>();
 	
 	public interface StepNavigationListener {
-		public void onLocationUpdate(double latitude, double longitude);
+		public void onLocationUpdate(StepNavigationEvent event);
 	}
+	
+	public class StepNavigationEvent {
+		// Event type constants
+		public static final int LOCATION = 1;
+		public static final int HEADING = 2;
+		
+		public final int type;
+		public double[] values;
+		
+		private StepNavigationEvent(double[] loc) {
+			type = LOCATION;
+			values = loc;
+		}
+		
+		private StepNavigationEvent(double heading) {
+			type = HEADING;
+			values = new double[] {heading};
+		}
+	}
+	
+	
 	
 	@Override
 	public IBinder onBind(Intent intent) {
@@ -56,7 +79,7 @@ public class StepNavigationService extends Service {
 			@Override
 			public void onLocationUpdate(double[] loc) {
 				if (isCalibrating)
-					callListeners(loc);
+					callListeners(StepNavigationEvent.LOCATION, new StepNavigationEvent(loc));
 			}
 		}));
 		sensors.add(new StepDetector(this, new StepDetectorListener() {
@@ -128,12 +151,20 @@ public class StepNavigationService extends Service {
 		
 		double[] newLoc = {lat2, lon2};
 		currentLoc = newLoc;
-		callListeners(newLoc);
+		callListeners(StepNavigationEvent.LOCATION, new StepNavigationEvent(newLoc));
 	}
 
-	private void callListeners(double[] loc) {
-		for (StepNavigationListener listener : listeners) {
-			listener.onLocationUpdate(loc[0], loc[1]);
+	private void callListeners(int type, StepNavigationEvent event) {
+		switch (type) {
+			case StepNavigationEvent.LOCATION:
+				for (StepNavigationListener listener : locationListeners) {
+					listener.onLocationUpdate(event);
+				}
+				break;
+			case StepNavigationEvent.HEADING:
+				for (StepNavigationListener listener : headingListeners) {
+					listener.onLocationUpdate(event);
+				}
 		}
 	}
 	
@@ -143,12 +174,12 @@ public class StepNavigationService extends Service {
 		}
 	}
 	
-	public void register(StepNavigationListener listener) {
-		listeners.add(listener);
+	public void register(int type, StepNavigationListener listener) {
+		locationListeners.add(listener);
 	}
 	
 	public void unregister(StepNavigationListener listener) {
-		listeners.remove(listener);
+		locationListeners.remove(listener);
 	}
 
 }
