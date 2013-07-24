@@ -31,54 +31,64 @@ public class StepNavigationService extends Service {
 	private double[] currentLoc = {40.468184, -74.445385};
 	private final IBinder mBinder = new StepNavigationBinder();
 	private List<StepNavigationListener> listeners = new ArrayList<StepNavigationListener>();
+	private boolean isStarted = false;
 	
 	public interface StepNavigationListener {
 		public void onLocationUpdate(double latitude, double longitude);
 	}
 	
 	@Override
+	public int onStartCommand(Intent intent, int flags, int startId) {
+		if (!isStarted) {
+			Log.d(TAG, "Service started");
+			isStarted = true;
+			sensors.add(new CompassHeading(this, new CompassHeadingListener() {
+				@Override
+				public void onHeadingUpdate(double heading) {
+					mHeading = heading;
+					onDirectionUpdate();
+				}
+			}));
+			sensors.add(new GpsBearing(this, new GpsBearingListener() {
+				@Override
+				public void onBearingUpdate(double bearing) {
+					mBearing = bearing;
+					onDirectionUpdate();
+				}
+	
+				@Override
+				public void onLocationUpdate(double[] loc) {
+					if (isCalibrating)
+						callListeners(loc);
+				}
+			}));
+			sensors.add(new StepDetector(this, new StepDetectorListener() {
+				@Override
+				public void onStep() {
+					StepNavigationService.this.onStep();
+				}
+			}));
+		}
+		return super.onStartCommand(intent, flags, startId);
+	}
+	
+	@Override
 	public IBinder onBind(Intent intent) {
 		Log.d(TAG, "Service bound");
-		sensors.add(new CompassHeading(this, new CompassHeadingListener() {
-			@Override
-			public void onHeadingUpdate(double heading) {
-				mHeading = heading;
-				onDirectionUpdate();
-			}
-		}));
-		sensors.add(new GpsBearing(this, new GpsBearingListener() {
-			@Override
-			public void onBearingUpdate(double bearing) {
-				mBearing = bearing;
-				onDirectionUpdate();
-			}
-
-			@Override
-			public void onLocationUpdate(double[] loc) {
-				if (isCalibrating)
-					callListeners(loc);
-			}
-		}));
-		sensors.add(new StepDetector(this, new StepDetectorListener() {
-			@Override
-			public void onStep() {
-				StepNavigationService.this.onStep();
-			}
-		}));
-		
 		for (ICustomSensor sensor : sensors) {
 			sensor.resume();
 		}
-		
 		return mBinder;
 	}
 
 	@Override
 	public void onDestroy() {
-		super.onDestroy();
+		Log.d(TAG, "Service destroyed");
 		for (ICustomSensor sensor : sensors) {
 			sensor.pause();
 		}
+		isStarted = false;
+		super.onDestroy();
 	}
 	
 	private void onDirectionUpdate() {
